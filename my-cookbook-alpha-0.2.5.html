@@ -722,9 +722,21 @@ function looksLikeDirection(line){
   // Keep introductory phrases from hiding the main cooking verb.
   s=s.replace(/^(?:then|gently|carefully|slowly|gradually)\s+/i,"");
   if(/^(?:in|into|over|on|using|with|when|once|after|before|while)\b/i.test(s)&&s.includes(",")) {
-    return RECIPE_ACTION.test(s.slice(s.indexOf(",")+1).trim());
+    return hasRecipeAction(s.slice(s.indexOf(",")+1).trim());
   }
-  return RECIPE_ACTION.test(s);
+  return hasRecipeAction(s);
+}
+function hasRecipeAction(line){
+  const match=String(line).match(RECIPE_ACTION);
+  return !!match&&/[A-Za-z0-9]/.test(line.slice(match[0].length));
+}
+function isRecipeFragment(line){
+  const s=stripIngredientBullet(line);
+  if(RECIPE_ACTION.test(s)&&!hasRecipeAction(s))return true;
+  const quantity=s.match(RECIPE_QUANTITY);
+  if(!quantity)return false;
+  const tail=s.slice(quantity[0].length).trim();
+  return !tail||tail.match(RECIPE_UNIT)?.[0]===tail;
 }
 function looksLikeIngredient(line,inIngredients=false){
   const s=stripIngredientBullet(line);
@@ -740,7 +752,7 @@ function looksLikeIngredient(line,inIngredients=false){
   const unit=tail.match(RECIPE_UNIT);
   if(unit){
     const descriptor=tail.slice(unit[0].length).trim();
-    return !descriptor||/^[A-Za-z(]/.test(descriptor);
+    return /^[A-Za-z(]/.test(descriptor);
   }
   // Whole-food counts can omit a unit ("2 lemons"), but a run-on OCR
   // token can only count if it matched a complete unit ("1/2tsp").
@@ -760,7 +772,7 @@ function recipeFromScan(text,opts={}){
     if(ing.test(line)){section="ingredients";foundIngredientHeading=true;continue}
     if(steps.test(line)){section="steps";foundStepsHeading=true;continue}
     if(extras.test(line)){section="notes";continue}
-    if(section==="notes"){notes.push(line);continue}
+    if(section==="notes"||isRecipeFragment(line)){notes.push(line);continue}
     const isDirection=looksLikeDirection(line);
     const isIngredient=looksLikeIngredient(line,section==="ingredients");
     if(section==="steps"){directions.push(line);continue}
@@ -914,7 +926,9 @@ function showScan(opts={}){
     const raw=$("scanRaw").value.trim();if(!raw)return;
     const parsed=recipeFromScan(raw,opts);
     const notes=parsed.notes.join("\n");
-    const reviewSummary=`Auto-filled ${parsed.ingredients.length} ingredient(s) and ${parsed.directions.length} step(s).`+
+    const reviewSummary=(parsed.ingredients.length||parsed.directions.length
+      ? `Auto-filled ${parsed.ingredients.length} ingredient(s) and ${parsed.directions.length} step(s).`
+      : "Not enough readable text to fill ingredients or steps. Review the original photo and type any missing details.")+
       (!parsed.title?" Enter the recipe name.":"")+
       (parsed.notes.length?` ${parsed.notes.length} uncertain line(s) are in Notes.`:"")+
       (parsed.warnings.length?` Possible OCR amount error: ${parsed.warnings.join("; ")}.`:"")+
