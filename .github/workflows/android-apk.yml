@@ -9,6 +9,7 @@ on:
       - 'recipe-link-import.js'
       - 'my-cookbook-alpha-0.2.5.html'
       - 'tests/link_import_node_test.cjs'
+      - 'tests/ocr_mapping_node_test.cjs'
       - '.github/workflows/android-apk.yml'
   push:
     branches: [ main ]
@@ -16,6 +17,7 @@ on:
       - 'app/**'
       - 'build.gradle'
       - 'settings.gradle'
+      - 'tests/ocr_mapping_node_test.cjs'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -27,7 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify recipe import logic
-        run: node tests/link_import_node_test.cjs
+        run: |
+          node tests/link_import_node_test.cjs
+          node tests/ocr_mapping_node_test.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,6 +50,8 @@ jobs:
         run: |
           set -o pipefail
           gradle --no-daemon :app:assembleDebug --stacktrace 2>&1 | tee gradle-build.log
+      - name: Verify APK signature
+        run: "${ANDROID_HOME}/build-tools/36.0.0/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk"
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,6 +61,6 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: MyCookbook-Alpha-0.2.6-debug-apk
+          name: MyCookbook-Alpha-0.2.7-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

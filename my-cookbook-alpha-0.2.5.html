@@ -709,19 +709,43 @@ function cleanScanLines(text){
 // Recognize clear quantity lines and cooking verbs rather than dumping the
 // complete scan into Notes. Ambiguous lines stay editable in Notes.
 const RECIPE_ACTION=/^(?:preheat|mix|stir|combine|place|put|bake|roast|cook|simmer|heat|pour|add|bring|remove|let|serve|fold|boil|chill|beat|sprinkle|arrange|transfer|drain|marinate|spread|season|turn|brown|blend|brush|reduce|slice|cut|cover|whisk|grease|saute|saut[eé]|refrigerate|set|flip|top|roll|knead|divide|line|fill|spoon|strain|peel|chop|mince|melt|wash|rinse|coat|baste|scrape|allow|rest|reserve|repeat|place)\b/i;
-function looksLikeDirection(line){
-  const unnumbered=String(line).replace(/^(?:step\s*)?\d{1,2}[.)]\s+(?=[A-Za-z])/,"").trim();
-  return RECIPE_ACTION.test(unnumbered);
+// Quantities and units are clues for classification, not conversions. Keep the
+// scanned wording and measurements exactly as read in the editable recipe.
+const RECIPE_NUMBERED=/^(?:step\s*)?\d{1,2}[.)]\s+(?=[A-Za-z0-9¼½¾⅓⅔⅛⅜⅝⅞])/i;
+const RECIPE_QUANTITY=/^(?:\d+\s+\d+\s*[/⁄]\s*\d+|\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*[/⁄]\s*\d+|\d+(?:[.,]\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|a|an)\b)(?:\s*[-–]\s*\d+(?:[.,]\d+|\s*[/⁄]\s*\d+)?)?/i;
+const RECIPE_UNIT=/^(?:c(?:up(?:s)?)?|t(?:sp|bsp)?|teaspoons?|tablespoons?|fl\s*oz|oz|ounces?|lbs?|pounds?|kg|g|grams?|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|pt|pints?|qt|quarts?|gal|gallons?|pinch(?:es)?|dashes?|cloves?|sticks?|cans?|packages?|pkgs?|bunch(?:es)?|slices?|pieces?)(?:\.)?(?=\s|$)/i;
+function stripIngredientBullet(line){
+  return String(line).trim().replace(/^[-*]\s*/,"").replace(RECIPE_NUMBERED,"");
 }
-function looksLikeIngredient(line){
-  const s=String(line).trim().replace(/^[-*]\s*/,"");
-  if(looksLikeDirection(s)||/^(?:step\s*)?\d{1,2}[.)]\s+[A-Za-z]/i.test(s))return false;
-  const qty=s.match(/^(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(?:\s*[-–]\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?))?/);
+function looksLikeDirection(line){
+  let s=String(line).trim().replace(RECIPE_NUMBERED,"");
+  // Keep introductory phrases from hiding the main cooking verb.
+  s=s.replace(/^(?:then|gently|carefully|slowly|gradually)\s+/i,"");
+  if(/^(?:in|into|over|on|using|with|when|once|after|before|while)\b/i.test(s)&&s.includes(",")) {
+    return RECIPE_ACTION.test(s.slice(s.indexOf(",")+1).trim());
+  }
+  return RECIPE_ACTION.test(s);
+}
+function looksLikeIngredient(line,inIngredients=false){
+  const s=stripIngredientBullet(line);
+  if(looksLikeDirection(s))return false;
+  // A named ingredient with a parenthetical quantity or a familiar
+  // "to taste" qualifier helps in an already identified ingredient block.
+  if(inIngredients&&/^[a-z][a-z &’-]{1,35}\s*(?:\((?:about\s+)?[\d¼½¾⅓⅔⅛⅜⅝⅞]|(?:to taste|as needed)\b)/i.test(s))return true;
+  const qty=s.match(RECIPE_QUANTITY);
   if(!qty)return false;
-  const tail=s.slice(qty[0].length).trim();
-  if(!tail||/^[°%:()\d]/.test(tail)||/^[.)]\s+[A-Za-z]/.test(tail))return false;
-  if(/^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?|°[CF])\b/i.test(tail))return false;
-  return /^[A-Za-z(]/.test(tail);
+  const remainder=s.slice(qty[0].length);
+  const tail=remainder.trim();
+  if(!tail||/^(?:[°%:()\d]|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|degrees?)\b)/i.test(tail))return false;
+  const unit=tail.match(RECIPE_UNIT);
+  if(unit){
+    const descriptor=tail.slice(unit[0].length).trim();
+    return !descriptor||/^[A-Za-z(]/.test(descriptor);
+  }
+  // Whole-food counts can omit a unit ("2 lemons"), but a run-on OCR
+  // token can only count if it matched a complete unit ("1/2tsp").
+  if(/^(?:a|an|half|quarter)$/i.test(qty[0]))return inIngredients&&/^\s+[a-z]/i.test(remainder);
+  return /^\s+[A-Za-z]/.test(remainder);
 }
 function recipeFromScan(text,opts={}){
   const base=opts.ref?BASE.find(x=>x.key===opts.ref):null;
@@ -737,16 +761,25 @@ function recipeFromScan(text,opts={}){
     if(steps.test(line)){section="steps";foundStepsHeading=true;continue}
     if(extras.test(line)){section="notes";continue}
     if(section==="notes"){notes.push(line);continue}
-    // Explicit headings take priority, but detect a missing Directions heading.
-    // This is common for handwritten cards with ingredients followed by prose.
-    if(section==="ingredients"&&looksLikeDirection(line)){section="steps";directions.push(line);continue}
-    if(section==="ingredients"){ingredients.push(line);continue}
-    if(section==="steps"){
-      if(looksLikeIngredient(line)&&!foundIngredientHeading){ingredients.push(line);continue}
-      directions.push(line);continue;
+    const isDirection=looksLikeDirection(line);
+    const isIngredient=looksLikeIngredient(line,section==="ingredients");
+    if(section==="steps"){directions.push(line);continue}
+    if(section==="ingredients"){
+      if(isDirection){section="steps";directions.push(line);continue}
+      if(isIngredient){ingredients.push(stripIngredientBullet(line));continue}
+      // Attach clearly wrapped prose to its ingredient, but do not guess
+      // where standalone text belongs on a heading-free card.
+      const previous=ingredients[ingredients.length-1]||"";
+      if(previous&&!RECIPE_NUMBERED.test(line)&&(
+        /\b(?:of|your|the|into|size|and|or|to|with)$/i.test(previous)||
+        /^(?:pieces?|slices?|coins?|cubes?)\.?$/i.test(line))){
+        ingredients[ingredients.length-1]+=" "+line;continue;
+      }
+      if(foundIngredientHeading){ingredients.push(stripIngredientBullet(line));continue}
+      notes.push(line);continue;
     }
-    if(looksLikeIngredient(line)){section="ingredients";ingredients.push(line);continue}
-    if(looksLikeDirection(line)){section="steps";directions.push(line);continue}
+    if(isDirection){section="steps";directions.push(line);continue}
+    if(isIngredient){section="ingredients";ingredients.push(stripIngredientBullet(line));continue}
     if(!title&&!base&&i===0&&!/^recipe\s*(?:card|#\d+)?$/i.test(line)){title=line;continue}
     if(/^\s*(?:and|then|until|for|over|with|in|on|at)\b/i.test(line)&&directions.length){
       directions[directions.length-1]+=" "+line;continue;

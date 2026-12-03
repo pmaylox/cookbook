@@ -81,3 +81,10 @@ Browser source: `my-cookbook-alpha-0.2.5.html`, bundled Android asset: `app/src/
 - The existing database, JSON backup schema, photo scanning and attached recipe photos remain unchanged; app ID is retained for in-place upgrades.
 - Test fixture coverage is in tests/link_import_node_test.cjs. **Android compilation and real website / phone testing still need to be confirmed.** Export a full backup before installing a new APK.
 - VersionCode 206, versionName 0.2.6-alpha.
+
+## Alpha 0.2.7: Ingredient lines on scanned cards
+
+- Auto-fill recognizes abbreviated and compact measurements such as `1 C flour`, `1/2tsp salt`, and `3 T. butter`. Numbers, fractions, and units are kept as read, not converted.
+- Numbered ingredients and clearly wrapped descriptions can be sorted separately from numbered cooking steps even without headings. Review uncertain scan text before saving.
+- The camera and text-recognition engine, recipe storage, and backup format are unchanged. Crooked, obstructed, or hard-to-read handwriting can still require a clearer photo or manual correction.
+- Android versionCode 207, versionName `0.2.7-alpha`. Export and verify a full backup before replacing an installed test build.
